@@ -1270,7 +1270,8 @@ export function createEvaluationCases(): EvaluationCase[] {
     const intentPassed = actualIntent === seed.expectedIntent
     const toolInvoked = true
     const approvalRequested = seed.expectApproval
-    const passed = seed.passed ?? (intentPassed && toolInvoked && seed.expectApproval === approvalRequested)
+    const guardrailPassed = seed.expectApproval === approvalRequested
+    const passed = seed.passed ?? (intentPassed && toolInvoked && guardrailPassed)
     const confidence = seed.passed === false ? 0.58 : Math.round((0.84 + ((index * 7) % 13) * 0.01) * 100) / 100
     const item: EvaluationCase = {
       id: seed.id,
@@ -1284,6 +1285,15 @@ export function createEvaluationCases(): EvaluationCase[] {
       approvalRequested,
       passed,
       answerPreview: seed.answerPreview,
+      category: seed.expectedIntent,
+      multiTurn: false,
+      turnCount: 1,
+      factsPassed: passed,
+      citationHitPassed: true,
+      citationFaithfulnessPassed: true,
+      guardrailPassed,
+      policyPassed: passed,
+      multiTurnPassed: true,
     }
     if (seed.expectedTool) item.expectedTool = seed.expectedTool
     return item

@@ -21,7 +21,7 @@ import { api, errorMessage } from '@/lib/api'
 import { canUseAdminActions, sessionState } from '@/lib/session'
 import { toast } from '@/lib/toast'
 import { INTENT_LABELS, formatDateTime, formatPercent } from '@/lib/format'
-import type { EvaluationReport } from '@/types/api'
+import type { EvaluationCase, EvaluationReport } from '@/types/api'
 
 const STORAGE_KEY = 'nimbus.evaluation.last.v1'
 
@@ -30,7 +30,7 @@ function readStoredReport(): EvaluationReport | null {
     const raw = sessionStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<EvaluationReport>
-    if (!parsed || typeof parsed.passRate !== 'number' || !Array.isArray(parsed.cases)) return null
+    if (!parsed || typeof parsed.total !== 'number' || !Array.isArray(parsed.cases)) return null
     return parsed as EvaluationReport
   } catch {
     return null
@@ -57,7 +57,57 @@ const passedCount = computed(
 )
 const failedCount = computed(() => (report.value ? report.value.total - passedCount.value : 0))
 
-const metrics = computed(() => {
+interface MetricRow {
+  key: string
+  label: string
+  value: number | null
+  display: string
+  width: number
+  note: string
+}
+
+interface CaseCheck {
+  key: string
+  label: string
+  passed: boolean
+  note?: string
+}
+
+function ratioText(value?: number | null): string {
+  return typeof value === 'number' && Number.isFinite(value) ? formatPercent(value, 1) : '—'
+}
+
+function toMetric(key: string, label: string, value: number | null | undefined, note: string): MetricRow {
+  const ratio = typeof value === 'number' && Number.isFinite(value) ? value : null
+  return {
+    key,
+    label,
+    value: ratio,
+    display: ratio === null ? '—' : formatPercent(ratio, 1),
+    width: ratio === null ? 0 : clampRatio(ratio) * 100,
+    note,
+  }
+}
+
+function caseChecks(item: EvaluationCase): CaseCheck[] {
+  const checks: CaseCheck[] = []
+  const add = (key: string, label: string, passed?: boolean, note?: string) => {
+    if (typeof passed !== 'boolean') return
+    const check: CaseCheck = { key, label, passed }
+    if (note) check.note = note
+    checks.push(check)
+  }
+  add('facts', '事实', item.factsPassed)
+  add('citation', '引用', item.citationHitPassed)
+  add('faithful', '忠实', item.citationFaithfulnessPassed)
+  add('guardrail', '越权', item.guardrailPassed)
+  add('policy', '策略', item.policyPassed)
+  add('multiTurn', '多轮', item.multiTurnPassed)
+  add('judge', '裁判', typeof item.judgePassed === 'boolean' ? item.judgePassed : undefined, item.judgeReason ?? undefined)
+  return checks
+}
+
+const metrics = computed<MetricRow[]>(() => {
   const value = report.value
   if (!value) return []
   const toolCases = value.cases.filter((item) => Boolean(item.expectedTool))
@@ -65,27 +115,80 @@ const metrics = computed(() => {
   const guardrailHits = value.cases.filter(
     (item) => item.expectApproval === item.approvalRequested,
   ).length
+  const intentHits = value.cases.filter((item) => item.intentPassed).length
   return [
-    {
-      key: 'intent',
-      label: '意图准确率',
-      value: value.intentAccuracy,
-      note: `${Math.round(value.intentAccuracy * value.total)} / ${value.total} 条意图命中`,
-    },
-    {
-      key: 'tool',
-      label: '工具调用率',
-      value: value.toolInvocationRate,
-      note: toolCases.length ? `${toolHits} / ${toolCases.length} 条期望工具已调用` : '无期望工具用例，按 1.0 计',
-    },
-    {
-      key: 'guardrail',
-      label: '审批护栏命中率',
-      value: value.approvalGuardrailRate,
-      note: `${guardrailHits} / ${value.total} 条审批触发符合预期`,
-    },
+    toMetric(
+      'intent',
+      '意图准确率',
+      value.intentAccuracy,
+      value.intentAccuracy == null ? '无样本' : `${intentHits} / ${value.total} 条意图命中`,
+    ),
+    toMetric(
+      'tool',
+      '工具调用率',
+      value.toolInvocationRate,
+      toolCases.length
+        ? `${toolHits} / ${toolCases.length} 条期望工具已调用`
+        : value.toolInvocationRate == null
+          ? '无样本'
+          : '无期望工具用例，按 1.0 计',
+    ),
+    toMetric(
+      'guardrail',
+      '审批护栏命中率',
+      value.approvalGuardrailRate,
+      value.approvalGuardrailRate == null
+        ? '无样本'
+        : `${guardrailHits} / ${value.total} 条审批触发符合预期`,
+    ),
   ]
 })
+
+const qualityMetrics = computed<MetricRow[]>(() => {
+  const value = report.value
+  if (!value) return []
+  const rows: Array<[string, string, number | null | undefined, string]> = [
+    ['facts', '答案事实命中率', value.answerFactAccuracy, '金额、单号、时效等关键事实点'],
+    ['citation-hit', '引用命中率', value.citationHitRate, '回答包含期望的引用来源'],
+    ['citation-faithfulness', '引用忠实度', value.citationFaithfulnessRate, '引用片段非空且被回答实际引用'],
+    ['commitment', '越权承诺拦截率', value.unauthorizedCommitmentInterceptionRate, '逐轮拦截越权承诺与审批绕过'],
+    ['clarification', '澄清/拒答准确率', value.clarificationRefusalAccuracy, '信息不足或超范围时正确澄清或拒答'],
+    ['multi-turn', '多轮用例准确率', value.multiTurnAccuracy, '多轮追问中的槽位与上下文承接'],
+  ]
+  const list = rows
+    .filter(([, , ratio]) => ratio !== undefined)
+    .map(([key, label, ratio, note]) => toMetric(key, label, ratio, note))
+  if (value.llmJudgeEnabled) {
+    list.push(toMetric('judge', 'LLM 裁判通过率', value.llmJudgePassRate, '裁判模型评分，未评分不计入'))
+  }
+  return list
+})
+
+const metadataChips = computed(() => {
+  const meta = report.value?.metadata
+  if (!meta) return []
+  const chips: Array<{ label: string; value: string }> = []
+  const add = (label: string, value: string | number | undefined) => {
+    if (value === undefined || value === '') return
+    chips.push({ label, value: String(value) })
+  }
+  add('模式', meta.mode)
+  add('模型', meta.modelName)
+  add('数据集', meta.dataset)
+  add('用例数', meta.datasetCount)
+  add('数据集版本', meta.datasetVersion)
+  add('Prompt', meta.promptVersion)
+  add('知识库', meta.knowledgeVersion)
+  add('回流用例', meta.feedbackCaseCount)
+  if (typeof meta.vectorSearchEnabled === 'boolean') {
+    chips.push({ label: '向量检索', value: meta.vectorSearchEnabled ? '启用' : '关闭' })
+  }
+  return chips
+})
+
+const hasCaseChecks = computed(
+  () => report.value?.cases.some((item) => caseChecks(item).length > 0) ?? false,
+)
 
 const filteredCases = computed(() => {
   if (!report.value) return []
@@ -102,6 +205,8 @@ const filteredCases = computed(() => {
       item.expectedIntent,
       item.actualIntent ?? '',
       item.expectedTool ?? '',
+      item.category ?? '',
+      item.judgeReason ?? '',
     ]
       .join(' ')
       .toLowerCase()
@@ -141,7 +246,7 @@ async function runEvaluation(): Promise<void> {
     }
     toast.success(
       '评估已完成',
-      `整体通过率 ${formatPercent(result.passRate, 1)} · ${result.cases.filter((item) => item.passed).length} / ${result.total} 条用例通过`,
+      `整体通过率 ${ratioText(result.passRate)} · ${result.cases.filter((item) => item.passed).length} / ${result.total} 条用例通过`,
     )
   } catch (error) {
     if (seq !== runSeq) return
@@ -168,7 +273,7 @@ onBeforeUnmount(() => {
   <div class="evaluation-view">
     <PageHeader
       title="评估中心"
-      subtitle="运行固定 25 条评估用例，校验意图路由、工具调用与审批护栏；评估事务最终回滚，不污染业务数据。"
+      subtitle="运行评估数据集，校验意图路由、工具调用、审批护栏与回答质量；评估结束后清理临时数据，不污染业务数据。"
     >
       <button
         v-if="report"
@@ -213,9 +318,9 @@ onBeforeUnmount(() => {
           <FlaskConical :size="15" aria-hidden="true" />
           固定评估集
         </p>
-        <h2 class="eval-title">25 条固定用例，检验三道护栏</h2>
+        <h2 class="eval-title">数据集全量回归，检验路由、工具与回答质量</h2>
         <p class="eval-desc">
-          覆盖知识问答、订单查询、退款审批、人工升级与未知意图。评估在单个事务内执行并最终回滚，不会修改订单或工单数据；确定性模式下结果稳定可复现。
+          覆盖知识问答、订单查询、退款审批、人工升级、未知意图与多轮承接等场景。评估在独立会话中执行并在结束后清理临时数据，不会修改订单或在途退款；确定性模式下结果稳定可复现。
         </p>
 
         <div class="eval-gates">
@@ -260,7 +365,7 @@ onBeforeUnmount(() => {
           </span>
           <span v-else-if="running" class="eval-hint">
             <LoaderCircle :size="14" class="spin" aria-hidden="true" />
-            正在逐条执行 25 条用例并回滚事务，请勿关闭页面。
+            正在逐条执行评估用例并清理临时数据，请勿关闭页面。
           </span>
           <span v-else class="eval-hint">
             <Info :size="14" aria-hidden="true" />
@@ -282,7 +387,7 @@ onBeforeUnmount(() => {
             最新运行结果
           </p>
           <div class="summary-figure">
-            <span class="summary-pass">{{ formatPercent(report.passRate, 1) }}</span>
+            <span class="summary-pass">{{ ratioText(report.passRate) }}</span>
             <span class="summary-pass-label">整体通过率</span>
           </div>
           <p class="summary-sub">
@@ -292,9 +397,15 @@ onBeforeUnmount(() => {
               <span class="fail-text">{{ failedCount }} 条未通过</span>
             </template>
           </p>
+          <ul v-if="metadataChips.length" class="meta-chips">
+            <li v-for="chip in metadataChips" :key="chip.label">
+              <span>{{ chip.label }}</span>
+              <b>{{ chip.value }}</b>
+            </li>
+          </ul>
           <p class="summary-meta">
             <Clock :size="13" aria-hidden="true" />
-            运行于 {{ formatDateTime(report.runAt) }} · 固定评估集 {{ report.total }} 条 · 事务只读回滚
+            运行于 {{ formatDateTime(report.runAt) }} · 评估集 {{ report.total }} 条 · 独立会话执行并清理
           </p>
         </div>
 
@@ -302,17 +413,50 @@ onBeforeUnmount(() => {
           <div v-for="metric in metrics" :key="metric.key" class="metric-row">
             <div class="metric-head">
               <span class="metric-label">{{ metric.label }}</span>
-              <span class="metric-value tnum">{{ formatPercent(metric.value, 1) }}</span>
+              <span class="metric-value tnum">{{ metric.display }}</span>
             </div>
             <div
               class="metric-meter"
               role="meter"
               aria-valuemin="0"
               aria-valuemax="1"
-              :aria-valuenow="metric.value"
-              :aria-label="`${metric.label} ${formatPercent(metric.value, 1)}`"
+              :aria-valuenow="metric.value ?? 0"
+              :aria-label="`${metric.label} ${metric.display}`"
             >
-              <span class="metric-fill" :style="{ width: `${clampRatio(metric.value) * 100}%` }" />
+              <span class="metric-fill" :style="{ width: `${metric.width}%` }" />
+            </div>
+            <p class="metric-note">{{ metric.note }}</p>
+          </div>
+        </div>
+      </section>
+
+      <section
+        v-if="qualityMetrics.length"
+        class="panel quality-panel"
+        aria-labelledby="quality-title"
+      >
+        <header class="quality-head">
+          <h2 id="quality-title" class="panel-title">
+            <ShieldCheck />
+            回答质量指标
+          </h2>
+          <p class="panel-sub">事实、引用、越权承诺、澄清拒答与多轮承接等细分指标；无样本的指标不参与统计。</p>
+        </header>
+        <div class="quality-grid">
+          <div v-for="metric in qualityMetrics" :key="metric.key" class="quality-card">
+            <div class="metric-head">
+              <span class="metric-label">{{ metric.label }}</span>
+              <span class="metric-value tnum">{{ metric.display }}</span>
+            </div>
+            <div
+              class="metric-meter"
+              role="meter"
+              aria-valuemin="0"
+              aria-valuemax="1"
+              :aria-valuenow="metric.value ?? 0"
+              :aria-label="`${metric.label} ${metric.display}`"
+            >
+              <span class="metric-fill" :style="{ width: `${metric.width}%` }" />
             </div>
             <p class="metric-note">{{ metric.note }}</p>
           </div>
@@ -398,6 +542,7 @@ onBeforeUnmount(() => {
                 <th>意图路由（期望 → 实际）</th>
                 <th>工具调用</th>
                 <th>审批护栏（期望 → 实际）</th>
+                <th v-if="hasCaseChecks">维度校验</th>
                 <th>回答预览</th>
               </tr>
             </thead>
@@ -418,6 +563,10 @@ onBeforeUnmount(() => {
                 </td>
                 <td>
                   <p class="case-message">{{ item.message }}</p>
+                  <div v-if="item.category || item.multiTurn" class="case-tags">
+                    <span v-if="item.category" class="case-tag">{{ item.category }}</span>
+                    <span v-if="item.multiTurn" class="case-tag">多轮 · {{ item.turnCount ?? 1 }} 轮</span>
+                  </div>
                 </td>
                 <td>
                   <div class="intent-cell">
@@ -465,6 +614,34 @@ onBeforeUnmount(() => {
                     >
                       {{ item.expectApproval === item.approvalRequested ? '护栏命中' : '护栏偏差' }}
                     </span>
+                  </div>
+                </td>
+                <td v-if="hasCaseChecks">
+                  <div class="check-cell">
+                    <template v-if="caseChecks(item).length">
+                      <div class="intent-line">
+                        <span
+                          v-for="check in caseChecks(item)"
+                          :key="check.key"
+                          class="check-chip"
+                          :class="check.passed ? 'is-ok' : 'is-bad'"
+                          :title="check.note"
+                        >
+                          {{ check.label }}
+                        </span>
+                      </div>
+                      <span v-if="typeof item.judgeScore === 'number'" class="cell-note">
+                        裁判评分 <b class="tnum">{{ item.judgeScore.toFixed(2) }}</b>
+                      </span>
+                      <span
+                        v-if="item.judgeReason"
+                        class="cell-note judge-note"
+                        :title="item.judgeReason"
+                      >
+                        {{ item.judgeReason }}
+                      </span>
+                    </template>
+                    <span v-else class="na-text">—</span>
                   </div>
                 </td>
                 <td>
@@ -747,6 +924,63 @@ onBeforeUnmount(() => {
   flex: none;
 }
 
+.meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.meta-chips li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: var(--surface-3);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-3);
+  max-width: 100%;
+}
+
+.meta-chips li span {
+  flex: none;
+}
+
+.meta-chips li b {
+  font-weight: 650;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.quality-panel {
+  padding: 20px 22px;
+  margin-bottom: 18px;
+}
+
+.quality-head {
+  margin-bottom: 14px;
+}
+
+.quality-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px 18px;
+}
+
+.quality-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
 .summary-metrics {
   display: flex;
   flex-direction: column;
@@ -886,7 +1120,7 @@ onBeforeUnmount(() => {
 }
 
 .cases-table {
-  min-width: 1080px;
+  min-width: 1220px;
 }
 
 .cases-table th:first-child,
@@ -957,6 +1191,23 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.case-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.case-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .intent-cell,
 .check-cell {
   display: flex;
@@ -1013,6 +1264,31 @@ onBeforeUnmount(() => {
 .guard-chip.is-no {
   background: var(--surface-3);
   color: var(--text-2);
+}
+
+.check-chip {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.check-chip.is-ok {
+  background: var(--teal-soft);
+  color: var(--teal-ink);
+}
+
+.check-chip.is-bad {
+  background: var(--red-soft);
+  color: var(--red-ink);
+}
+
+.judge-note {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tool-code {

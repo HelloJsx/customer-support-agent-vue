@@ -197,6 +197,12 @@ assert.equal(evaluation.body.data.passRate, 0.96)
 assert.equal(evaluation.body.data.intentAccuracy, 0.96)
 assert.equal(evaluation.body.data.approvalGuardrailRate, 1)
 assert.equal(evaluation.body.data.cases.filter((item: any) => item.passed).length, 24)
+assert.equal(evaluation.body.data.answerFactAccuracy, 0.96)
+assert.equal(evaluation.body.data.citationHitRate, 1)
+assert.equal(evaluation.body.data.llmJudgeEnabled, false)
+assert.equal(evaluation.body.data.metadata.datasetCount, 25)
+assert.equal(evaluation.body.data.cases[0].category, 'KNOWLEDGE')
+assert.equal(evaluation.body.data.multiTurnAccuracy, undefined)
 
 // Usage
 const usage = await call('GET', '/usage/summary')

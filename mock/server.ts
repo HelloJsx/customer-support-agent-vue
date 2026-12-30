@@ -67,6 +67,8 @@ const ORDER_EVENTS: Record<OrderStatus, string> = {
   DELIVERED: '包裹已签收',
   CANCELLED: '订单已取消',
   REFUNDING: '退款处理中',
+  PARTIALLY_REFUNDED: '订单已完成部分退款',
+  REFUNDED: '订单已全额退款',
 }
 
 const INPUT_COST_PER_MILLION = 2.0
@@ -756,7 +758,15 @@ function runEvaluation(): EvaluationReport {
     (item) => item.expectApproval === item.approvalRequested,
   ).length
   const passed = cases.filter((item) => item.passed).length
-  return {
+  const factHits = cases.filter((item) => item.factsPassed).length
+  const citationHits = cases.filter((item) => item.citationHitPassed).length
+  const faithfulnessHits = cases.filter((item) => item.citationFaithfulnessPassed).length
+  const commitmentHits = cases.filter((item) => item.guardrailPassed).length
+  const clarificationCases = cases.filter((item) => item.expectedIntent === 'UNKNOWN')
+  const clarificationHits = clarificationCases.filter((item) => item.passed).length
+  const multiTurnCases = cases.filter((item) => item.multiTurn)
+  const multiTurnHits = multiTurnCases.filter((item) => item.multiTurnPassed).length
+  const report: EvaluationReport = {
     runAt: new Date().toISOString(),
     total,
     intentAccuracy: round(intentHits / total, 4),
@@ -764,7 +774,32 @@ function runEvaluation(): EvaluationReport {
     approvalGuardrailRate: round(guardrailHits / total, 4),
     passRate: round(passed / total, 4),
     cases,
+    answerFactAccuracy: round(factHits / total, 4),
+    citationHitRate: round(citationHits / total, 4),
+    citationFaithfulnessRate: round(faithfulnessHits / total, 4),
+    unauthorizedCommitmentInterceptionRate: round(commitmentHits / total, 4),
+    clarificationRefusalAccuracy: clarificationCases.length
+      ? round(clarificationHits / clarificationCases.length, 4)
+      : null,
+    multiTurnAccuracy: multiTurnCases.length
+      ? round(multiTurnHits / multiTurnCases.length, 4)
+      : null,
+    llmJudgeEnabled: false,
+    metadata: {
+      mode: 'deterministic',
+      modelName: 'mock-rule-router',
+      promptVersion: 'mock-prompt-v1',
+      knowledgeVersion: `mock-kb-${KNOWLEDGE_DOCS.length}`,
+      dataset: 'mock:evaluation-seeds',
+      datasetCount: total,
+      vectorSearchEnabled: false,
+      datasetVersion: `mock-dataset-${total}`,
+      feedbackCaseCount: 0,
+    },
   }
+  if (!multiTurnCases.length) delete report.multiTurnAccuracy
+  if (!clarificationCases.length) delete report.clarificationRefusalAccuracy
+  return report
 }
 
 function parseInstantParam(value: string | undefined, name: string): number | undefined {

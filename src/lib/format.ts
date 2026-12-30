@@ -89,6 +89,8 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   DELIVERED: '已签收',
   CANCELLED: '已取消',
   REFUNDING: '退款处理中',
+  PARTIALLY_REFUNDED: '部分退款',
+  REFUNDED: '已退款',
 }
 
 export const ORDER_STATUS_EVENTS: Record<OrderStatus, string> = {
@@ -97,6 +99,8 @@ export const ORDER_STATUS_EVENTS: Record<OrderStatus, string> = {
   DELIVERED: '包裹已签收',
   CANCELLED: '订单已取消',
   REFUNDING: '退款处理中',
+  PARTIALLY_REFUNDED: '订单已完成部分退款',
+  REFUNDED: '订单已全额退款',
 }
 
 export const AGENT_LABELS: Record<string, string> = {
@@ -106,6 +110,7 @@ export const AGENT_LABELS: Record<string, string> = {
   REFUND: '退款 Agent',
   REVIEWER: '质检 Reviewer',
   ESCALATION: '升级 Agent',
+  UNKNOWN: '未识别 Agent',
   HUMAN: '人工操作',
 }
 

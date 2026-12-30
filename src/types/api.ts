@@ -16,7 +16,14 @@ export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
 
 export type ApprovalActionType = 'REFUND' | 'ORDER_UPDATE' | 'DATA_DELETION'
 
-export type OrderStatus = 'PAID' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'REFUNDING'
+export type OrderStatus =
+  | 'PAID'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'CANCELLED'
+  | 'REFUNDING'
+  | 'PARTIALLY_REFUNDED'
+  | 'REFUNDED'
 
 export type AgentType =
   | 'SUPERVISOR'
@@ -25,6 +32,7 @@ export type AgentType =
   | 'REFUND'
   | 'REVIEWER'
   | 'ESCALATION'
+  | 'UNKNOWN'
   | 'HUMAN'
 
 export interface Citation {
@@ -32,6 +40,8 @@ export interface Citation {
   title: string
   snippet: string
   score: number
+  headingPath?: string
+  chunkIndex?: number
 }
 
 export interface TicketMessage {
@@ -62,10 +72,15 @@ export interface Ticket {
 }
 
 export interface TicketTrace {
+  stepNo?: number
+  turnNo?: number
   agent: AgentType | string
   action: string
+  inputSummary?: string
+  outputSummary?: string
   decision: string
   latencyMs: number
+  createdAt?: string
 }
 
 export interface Approval {
@@ -188,16 +203,49 @@ export interface EvaluationCase {
   approvalRequested: boolean
   passed: boolean
   answerPreview: string
+  category?: string
+  multiTurn?: boolean
+  turnCount?: number
+  factsPassed?: boolean
+  citationHitPassed?: boolean
+  citationFaithfulnessPassed?: boolean
+  guardrailPassed?: boolean
+  policyPassed?: boolean
+  multiTurnPassed?: boolean
+  judgePassed?: boolean | null
+  judgeScore?: number | null
+  judgeReason?: string | null
+}
+
+export interface EvaluationMetadata {
+  mode?: string
+  modelName?: string
+  promptVersion?: string
+  knowledgeVersion?: string
+  dataset?: string
+  datasetCount?: number
+  vectorSearchEnabled?: boolean
+  datasetVersion?: string
+  feedbackCaseCount?: number
 }
 
 export interface EvaluationReport {
   runAt: string
   total: number
-  intentAccuracy: number
-  toolInvocationRate: number
-  approvalGuardrailRate: number
-  passRate: number
+  intentAccuracy?: number | null
+  toolInvocationRate?: number | null
+  approvalGuardrailRate?: number | null
+  passRate?: number | null
   cases: EvaluationCase[]
+  answerFactAccuracy?: number | null
+  citationHitRate?: number | null
+  citationFaithfulnessRate?: number | null
+  unauthorizedCommitmentInterceptionRate?: number | null
+  clarificationRefusalAccuracy?: number | null
+  multiTurnAccuracy?: number | null
+  llmJudgeEnabled?: boolean
+  llmJudgePassRate?: number | null
+  metadata?: EvaluationMetadata
 }
 
 export interface UsageGroup {

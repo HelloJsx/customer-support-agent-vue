@@ -35,6 +35,8 @@ const ORDER_TONES: Record<OrderStatus, string> = {
   DELIVERED: 'teal',
   CANCELLED: 'slate',
   REFUNDING: 'violet',
+  PARTIALLY_REFUNDED: 'orange',
+  REFUNDED: 'teal',
 }
 
 const route = useRoute()

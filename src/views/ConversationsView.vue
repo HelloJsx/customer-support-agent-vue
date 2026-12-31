@@ -21,6 +21,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import MessageThread from '@/components/MessageThread.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { api, errorMessage } from '@/lib/api'
+import { useCopyFeedback } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import type { TicketMessage, TicketStatus } from '@/types/api'
@@ -48,9 +49,9 @@ const messagesLoading = ref(false)
 const messagesError = ref('')
 const messagesLoadedFor = ref('')
 const clearedAt = reactive<Record<string, string>>({})
+const { copied, copy } = useCopyFeedback()
 const showClearConfirm = ref(false)
 const clearing = ref(false)
-const copied = ref(false)
 let messageSeq = 0
 
 const activeConversationId = computed(() => {
@@ -174,16 +175,7 @@ function openManual(): void {
 async function copyId(): Promise<void> {
   const id = activeConversationId.value
   if (!id) return
-  try {
-    await navigator.clipboard.writeText(id)
-    copied.value = true
-    toast.success('已复制会话 ID', id)
-    window.setTimeout(() => {
-      copied.value = false
-    }, 1800)
-  } catch {
-    toast.error('复制失败', '请手动选中会话 ID 后复制。')
-  }
+  await copy(id, { title: '已复制会话 ID' })
 }
 
 async function confirmClear(): Promise<void> {

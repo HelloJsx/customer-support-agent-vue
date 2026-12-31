@@ -89,13 +89,26 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     traceId?: string
   } | null
 
-  if (!response.ok || !payload || payload.code !== 0) {
+  if (!response.ok) {
     const message = payload?.message || `请求失败（HTTP ${response.status}）`
     if (response.status === 401) {
       window.dispatchEvent(new CustomEvent('nimbus:unauthorized'))
     }
     throw new ApiError(message, response.status, payload?.code ?? response.status, payload?.traceId)
   }
+
+  // HTTP 2xx 但业务码非 0：后端全局包装以 200 返回业务错误
+  if (payload && payload.code !== 0) {
+    throw new ApiError(
+      payload.message || `请求失败（HTTP ${response.status}）`,
+      response.status,
+      payload.code,
+      payload.traceId,
+    )
+  }
+
+  // 2xx 且无 body（如 204，或无包装的 DELETE）：视为成功且无数据
+  if (!payload) return undefined as T
 
   return payload.data as T
 }

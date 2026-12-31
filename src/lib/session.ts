@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 
 export type ConnectorRole = 'AGENT' | 'ADMIN' | 'CUSTOM'
 
@@ -72,6 +72,9 @@ export function defaultName(role: ConnectorRole): string {
 export const sessionState = reactive<{ current: Session | null }>({
   current: readStoredSession(),
 })
+
+/** 当前会话的展示标签（未登录时兜底），审批/知识/评估视图共用。 */
+export const sessionLabel = computed(() => sessionState.current?.label ?? '未登录身份')
 
 export function connect(input: { key: string; role: ConnectorRole; name?: string }): Session {
   const next: Session = {

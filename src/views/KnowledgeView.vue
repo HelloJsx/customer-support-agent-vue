@@ -19,7 +19,7 @@ import LoadingBlock from '@/components/LoadingBlock.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import IsobarLines from '@/components/IsobarLines.vue'
 import { api, errorMessage } from '@/lib/api'
-import { canUseAdminActions, sessionState } from '@/lib/session'
+import { canUseAdminActions, sessionLabel } from '@/lib/session'
 import { toast } from '@/lib/toast'
 import { formatDateTime, formatPercent } from '@/lib/format'
 import type { Citation, ReindexResult } from '@/types/api'
@@ -51,7 +51,6 @@ const reindexResult = ref<ReindexResult | null>(null)
 const reindexError = ref('')
 
 const canAdmin = computed(() => canUseAdminActions())
-const sessionLabel = computed(() => sessionState.current?.label ?? '未登录身份')
 const reindexHint = computed(() => {
   if (!reindexError.value) return ''
   if (reindexError.value.includes('向量检索未启用')) {

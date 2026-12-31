@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   AlertCircle,
@@ -35,12 +35,14 @@ import EmptyState from '@/components/EmptyState.vue'
 import ModalShell from '@/components/ModalShell.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { ApiError, api, errorMessage } from '@/lib/api'
+import { useCopyFeedback } from '@/lib/clipboard'
 import { canUseAdminActions, sessionState } from '@/lib/session'
 import { toast } from '@/lib/toast'
 import {
   AGENT_LABELS,
   APPROVAL_ACTION_LABELS,
   APPROVAL_STATUS_LABELS,
+  approvalStatusTone,
   INTENT_LABELS,
   TICKET_STATUS_HINTS,
   TICKET_STATUS_LABELS,
@@ -71,7 +73,6 @@ const replyText = ref('')
 const replyError = ref('')
 const sending = ref(false)
 const traceRefreshing = ref(false)
-const copiedField = ref('')
 const showStatusModal = ref(false)
 const showReleaseConfirm = ref(false)
 const statusError = ref('')
@@ -84,7 +85,8 @@ const statusForm = reactive({
 })
 
 let loadSeq = 0
-let copiedTimer: number | undefined
+
+const { copied: copiedField, copy: copyWithFeedback } = useCopyFeedback<string>()
 
 const ticket = computed(() => detail.value?.ticket ?? null)
 const messages = computed(() => detail.value?.messages ?? [])
@@ -102,17 +104,6 @@ const allowedTransitions = computed<TicketStatus[]>(() =>
 )
 const canAdmin = computed(() => canUseAdminActions())
 const currentSessionName = computed(() => sessionState.current?.name ?? '')
-
-const approvalToneMap: Record<ApprovalStatus, string> = {
-  PENDING: 'violet',
-  APPROVED: 'teal',
-  REJECTED: 'red',
-  CANCELLED: 'slate',
-}
-
-function approvalTone(status: ApprovalStatus): string {
-  return approvalToneMap[status] ?? 'slate'
-}
 
 async function loadDetail(silent = false): Promise<void> {
   const seq = ++loadSeq
@@ -219,17 +210,7 @@ async function refreshTraces(): Promise<void> {
 }
 
 async function copyText(value: string, field: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(value)
-    copiedField.value = field
-    toast.success('已复制', value)
-    if (copiedTimer) window.clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => {
-      if (copiedField.value === field) copiedField.value = ''
-    }, 1800)
-  } catch {
-    toast.error('复制失败', '请手动选中文本后复制。')
-  }
+  await copyWithFeedback(value, { mark: field })
 }
 
 function openStatusModal(): void {
@@ -272,10 +253,7 @@ async function submitStatus(): Promise<void> {
   }
 }
 
-watch(ticketNo, () => {
-  if (ticketNo.value) void loadDetail()
-})
-
+// AppShell 以 route.path 作为路由组件的 key，ticketNo 变化必然重建本组件，无需 watch
 onMounted(() => {
   void loadDetail()
 })
@@ -581,7 +559,7 @@ onMounted(() => {
                     >
                       {{ approval.approvalNo }}
                     </RouterLink>
-                    <TonePill :tone="approvalTone(approval.status)" dot small>
+                    <TonePill :tone="approvalStatusTone(approval.status)" dot small>
                       {{ APPROVAL_STATUS_LABELS[approval.status] }}
                     </TonePill>
                   </div>

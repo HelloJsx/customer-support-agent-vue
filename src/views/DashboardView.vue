@@ -100,26 +100,30 @@ async function load(silent = false): Promise<void> {
   loadError.value = ''
   const now = new Date()
   const from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
-  try {
-    const [statsRes, ticketsRes, approvalsRes, usageRes] = await Promise.all([
+  // 核心数据（工单/审批）失败才判定总览不可用；用量属于附属信息，失败时保留旧值，不拖垮整页。
+  const [core, usageResult] = await Promise.allSettled([
+    Promise.all([
       api.getTicketStats(),
       api.listTickets({ page: 0, size: 6 }),
       api.listApprovals({ status: 'PENDING', page: 0, size: 3 }),
-      api.getUsageSummary({ from: from.toISOString(), to: now.toISOString() }),
-    ])
+    ]),
+    api.getUsageSummary({ from: from.toISOString(), to: now.toISOString() }),
+  ])
+  if (core.status === 'fulfilled') {
+    const [statsRes, ticketsRes, approvalsRes] = core.value
     stats.value = statsRes
     recentTickets.value = ticketsRes.items
     pendingApprovals.value = approvalsRes.items
     pendingTotal.value = approvalsRes.total
-    usage.value = usageRes
     lastUpdated.value = new Date()
-  } catch (error) {
-    if (silent) toast.error('刷新失败', errorMessage(error))
-    else loadError.value = errorMessage(error)
-  } finally {
-    loading.value = false
-    refreshing.value = false
+  } else if (silent) {
+    toast.error('刷新失败', errorMessage(core.reason))
+  } else {
+    loadError.value = errorMessage(core.reason)
   }
+  if (usageResult.status === 'fulfilled') usage.value = usageResult.value
+  loading.value = false
+  refreshing.value = false
 }
 
 function goTicket(ticketNo: string): void {

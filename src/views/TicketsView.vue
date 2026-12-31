@@ -19,6 +19,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import CreateTicketModal from '@/components/CreateTicketModal.vue'
 import { api, errorMessage } from '@/lib/api'
 import { toast } from '@/lib/toast'
+import { pageWindow } from '@/lib/pagination'
 import {
   INTENT_LABELS,
   TICKET_STATUSES,
@@ -71,16 +72,7 @@ const tabs = computed(() => [
   })),
 ])
 
-const pageNumbers = computed(() => {
-  const totalPages = pageData.value.totalPages
-  if (totalPages <= 0) return []
-  const windowSize = 5
-  const start = Math.max(0, Math.min(page.value - Math.floor(windowSize / 2), totalPages - windowSize))
-  const end = Math.min(totalPages, start + windowSize)
-  const pages: number[] = []
-  for (let index = Math.max(0, start); index < end; index += 1) pages.push(index)
-  return pages
-})
+const pageNumbers = computed(() => pageWindow(page.value, pageData.value.totalPages))
 
 const emptyDescription = computed(() => {
   if (status.value) return `当前没有“${TICKET_STATUS_LABELS[status.value]}”状态的工单，试试切换状态或查看全部。`
@@ -96,8 +88,9 @@ watch(
   { immediate: true },
 )
 
+// size 是本地状态、不进 URL，由 onSizeChange 显式触发加载，避免 page 归零时重复请求
 watch(
-  [status, customerNo, page, size],
+  [status, customerNo, page],
   () => {
     void loadList()
   },
@@ -192,8 +185,15 @@ function goPage(next: number): void {
 
 function onSizeChange(event: Event): void {
   const value = Number((event.target as HTMLSelectElement).value)
-  size.value = Number.isFinite(value) && value > 0 ? value : 10
-  if (page.value > 0) goPage(0)
+  const nextSize = Number.isFinite(value) && value > 0 ? value : 10
+  if (nextSize === size.value) return
+  size.value = nextSize
+  if (page.value > 0) {
+    // 回到第 1 页走 URL 更新，page 变化经由上面的 watch 触发唯一一次加载
+    goPage(0)
+    return
+  }
+  void loadList()
 }
 
 function goTicket(ticketNo: string): void {

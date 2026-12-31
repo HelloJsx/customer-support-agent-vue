@@ -18,7 +18,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IsobarLines from '@/components/IsobarLines.vue'
 import { api, errorMessage } from '@/lib/api'
-import { canUseAdminActions, sessionState } from '@/lib/session'
+import { canUseAdminActions, sessionLabel } from '@/lib/session'
 import { toast } from '@/lib/toast'
 import { INTENT_LABELS, formatDateTime, formatPercent } from '@/lib/format'
 import type { EvaluationCase, EvaluationReport } from '@/types/api'
@@ -49,7 +49,6 @@ let startedAt = 0
 let runSeq = 0
 
 const canAdmin = computed(() => canUseAdminActions())
-const sessionLabel = computed(() => sessionState.current?.label ?? '未登录身份')
 const elapsedSeconds = computed(() => (elapsedMs.value / 1000).toFixed(1))
 
 const passedCount = computed(

@@ -27,11 +27,13 @@ import EmptyState from '@/components/EmptyState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import ModalShell from '@/components/ModalShell.vue'
 import { api, errorMessage } from '@/lib/api'
-import { canUseAdminActions, sessionState } from '@/lib/session'
+import { canUseAdminActions, sessionLabel, sessionState } from '@/lib/session'
 import { toast } from '@/lib/toast'
+import { pageWindow } from '@/lib/pagination'
 import {
   APPROVAL_ACTION_LABELS,
   APPROVAL_STATUS_LABELS,
+  approvalStatusTone,
   formatDateTime,
   formatRelative,
   labelOf,
@@ -89,18 +91,6 @@ const openApprovalNo = computed(() =>
 const drawerOpen = computed(() => Boolean(openApprovalNo.value))
 const activeTab = computed(() => status.value || 'ALL')
 const canAdmin = computed(() => canUseAdminActions())
-const sessionLabel = computed(() => sessionState.current?.label ?? '未登录身份')
-
-const toneMap: Record<ApprovalStatus, string> = {
-  PENDING: 'violet',
-  APPROVED: 'teal',
-  REJECTED: 'red',
-  CANCELLED: 'slate',
-}
-
-function approvalTone(value: ApprovalStatus): string {
-  return toneMap[value] ?? 'slate'
-}
 
 const tabs = computed(() => [
   { key: '' as const, label: '全部', count: counts.value.ALL },
@@ -111,16 +101,7 @@ const tabs = computed(() => [
   })),
 ])
 
-const pageNumbers = computed(() => {
-  const pages = totalPages.value
-  if (pages <= 0) return []
-  const windowSize = 5
-  const start = Math.max(0, Math.min(page.value - 2, pages - windowSize))
-  const end = Math.min(pages, start + windowSize)
-  const result: number[] = []
-  for (let index = Math.max(0, start); index < end; index += 1) result.push(index)
-  return result
-})
+const pageNumbers = computed(() => pageWindow(page.value, totalPages.value))
 
 const selectedTicketNo = computed(() =>
   selected.value ? ticketNoById.value[selected.value.ticketId] : undefined,
@@ -262,7 +243,7 @@ async function loadApproval(approvalNo: string): Promise<void> {
 function refreshAll(): void {
   void loadList()
   void loadCounts()
-  void loadTicketMap()
+  // ticketNoById 映射与审批数据无关（关联工单基本不变），仅在挂载时加载一次
   if (openApprovalNo.value) void loadApproval(openApprovalNo.value)
 }
 
@@ -493,7 +474,7 @@ function flowIcon(value: ApprovalStatus) {
                   </div>
                 </td>
                 <td>
-                  <TonePill :tone="approvalTone(approval.status)" dot>
+                  <TonePill :tone="approvalStatusTone(approval.status)" dot>
                     {{ APPROVAL_STATUS_LABELS[approval.status] }}
                   </TonePill>
                 </td>
@@ -574,7 +555,7 @@ function flowIcon(value: ApprovalStatus) {
                 <h2 class="drawer-title">{{ selected?.summary || openApprovalNo }}</h2>
                 <div class="drawer-head-meta">
                   <span class="mono">{{ openApprovalNo }}</span>
-                  <TonePill v-if="selected" :tone="approvalTone(selected.status)" dot small>
+                  <TonePill v-if="selected" :tone="approvalStatusTone(selected.status)" dot small>
                     {{ APPROVAL_STATUS_LABELS[selected.status] }}
                   </TonePill>
                 </div>
@@ -602,9 +583,9 @@ function flowIcon(value: ApprovalStatus) {
                   <span>{{ drawerError }}</span>
                 </div>
 
-                <section class="drawer-summary-card" :class="`tone-${approvalTone(selected.status)}`">
+                <section class="drawer-summary-card" :class="`tone-${approvalStatusTone(selected.status)}`">
                   <div class="drawer-summary-top">
-                    <TonePill :tone="approvalTone(selected.status)" dot>
+                    <TonePill :tone="approvalStatusTone(selected.status)" dot>
                       {{ APPROVAL_STATUS_LABELS[selected.status] }}
                     </TonePill>
                     <TonePill tone="orange" small>

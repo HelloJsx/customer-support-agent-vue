@@ -7,7 +7,6 @@ import type {
   TicketPriority,
   TicketStatus,
 } from '@/types/api'
-
 export const TICKET_STATUSES: TicketStatus[] = [
   'PENDING',
   'IN_PROGRESS',
@@ -75,6 +74,17 @@ export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = {
   APPROVED: '已通过',
   REJECTED: '已驳回',
   CANCELLED: '已取消',
+}
+
+export const APPROVAL_STATUS_TONES: Record<ApprovalStatus, string> = {
+  PENDING: 'violet',
+  APPROVED: 'teal',
+  REJECTED: 'red',
+  CANCELLED: 'slate',
+}
+
+export function approvalStatusTone(status: ApprovalStatus): string {
+  return APPROVAL_STATUS_TONES[status] ?? 'slate'
 }
 
 export const APPROVAL_ACTION_LABELS: Record<ApprovalActionType, string> = {

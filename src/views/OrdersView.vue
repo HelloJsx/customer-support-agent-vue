@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertCircle,
@@ -18,6 +18,7 @@ import TonePill from '@/components/TonePill.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import { api, errorMessage } from '@/lib/api'
+import { useCopyFeedback } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 import {
   ORDER_STATUS_EVENTS,
@@ -56,12 +57,12 @@ const orderDetail = ref<Order | null>(null)
 const logistics = ref<Logistics | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
-const copiedTracking = ref(false)
 
 let ordersSeq = 0
 let detailSeq = 0
 let lastCustomerKey = ''
-let copiedTimer: number | undefined
+
+const { copied: copiedTracking, copy } = useCopyFeedback()
 
 const activeOrderFromList = computed(() =>
   orders.value.find((item) => item.orderNo === activeOrderNo.value),
@@ -84,10 +85,6 @@ watch(
   },
   { immediate: true },
 )
-
-onBeforeUnmount(() => {
-  if (copiedTimer) window.clearTimeout(copiedTimer)
-})
 
 async function syncFromRoute(): Promise<void> {
   const rawCustomer = typeof route.query.customerNo === 'string' ? route.query.customerNo.trim() : ''
@@ -240,17 +237,7 @@ async function copyTracking(): Promise<void> {
   const trackingNo =
     orderDetail.value?.trackingNo || logistics.value?.trackingNo || activeOrderFromList.value?.trackingNo
   if (!trackingNo) return
-  try {
-    await navigator.clipboard.writeText(trackingNo)
-    copiedTracking.value = true
-    toast.success('已复制物流单号', trackingNo)
-    if (copiedTimer) window.clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => {
-      copiedTracking.value = false
-    }, 1800)
-  } catch {
-    toast.error('复制失败', '请手动选中物流单号后复制。')
-  }
+  await copy(trackingNo, { title: '已复制物流单号' })
 }
 </script>
 
